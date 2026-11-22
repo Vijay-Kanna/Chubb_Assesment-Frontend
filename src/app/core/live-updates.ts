@@ -1,88 +1,50 @@
-import { Injectable, ResourceRef, Signal, WritableSignal, effect, inject, signal } from '@angular/core';
-import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
-import { Session, workspaceHeaders } from './session';
+import { HttpClient } from '@angular/common/http';
+import { Injectable, ResourceRef, Signal, computed, effect, inject, signal } from '@angular/core';
+import { catchError, exhaustMap, of, timer } from 'rxjs';
+import { claimsApi } from './claims';
+import { Session } from './session';
+
+interface Revisions {
+  claims: number;
+  notifications: number;
+}
 
 @Injectable({ providedIn: 'root' })
 export class LiveUpdates {
   private readonly session = inject(Session);
-  private readonly claimsConnection = signal(false);
-  private readonly notificationsConnection = signal(false);
+  private readonly http = inject(HttpClient);
+  private readonly connected = signal(false);
   private readonly claimsRevision = signal(0);
   private readonly notificationsRevision = signal(0);
-  readonly claimsConnected = this.claimsConnection.asReadonly();
-  readonly notificationsConnected = this.notificationsConnection.asReadonly();
+  readonly claimsConnected = this.connected.asReadonly();
+  readonly notificationsConnected = computed(() => this.connected() && !this.session.isStaff());
   readonly claimsVersion = this.claimsRevision.asReadonly();
   readonly notificationsVersion = this.notificationsRevision.asReadonly();
 
   constructor() {
     effect(onCleanup => {
-      const session = this.session.current();
-      this.claimsConnection.set(false);
-      this.notificationsConnection.set(false);
-      if (!session) return;
+      const account = this.session.current();
+      this.connected.set(false);
+      if (!account) return;
 
-      const disconnectClaims = this.connect('/api/claims/hubs/claims',
-        'ClaimsChanged', this.claimsConnection, this.claimsRevision);
-      const disconnectNotifications = session.role === 'Claimant'
-        ? this.connect('/api/live/notifications',
-          'NotificationsChanged', this.notificationsConnection, this.notificationsRevision)
-        : undefined;
-
-      onCleanup(() => {
-        disconnectClaims();
-        disconnectNotifications?.();
+      let previous: Revisions | null = null;
+      const polling = timer(0, 1800).pipe(
+        exhaustMap(() => this.http.get<Revisions>(claimsApi + '/updates', { timeout: 4000 }).pipe(
+          catchError(() => of(null)),
+        )),
+      ).subscribe(current => {
+        this.connected.set(current !== null);
+        if (!current) {
+          previous = null;
+          return;
+        }
+        if (current.claims !== previous?.claims) this.claimsRevision.update(value => value + 1);
+        if (current.notifications !== previous?.notifications) this.notificationsRevision.update(value => value + 1);
+        previous = current;
       });
+
+      onCleanup(() => polling.unsubscribe());
     });
-  }
-
-  private connect(url: string, event: string, connected: WritableSignal<boolean>,
-    revision: WritableSignal<number>): () => void {
-    const connection = new HubConnectionBuilder()
-      .withUrl(url, { headers: workspaceHeaders })
-      .withAutomaticReconnect([0, 1000, 3000, 7500])
-      .configureLogging(LogLevel.None)
-      .build();
-
-    let disposed = false;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-
-    const invalidate = () => {
-      if (!disposed) revision.update(value => value + 1);
-    };
-    const ready = () => {
-      if (disposed) return;
-      connected.set(true);
-      invalidate();
-    };
-    const disconnected = () => {
-      if (!disposed) connected.set(false);
-    };
-    const retryStart = () => {
-      disconnected();
-      clearTimeout(retry);
-      if (!disposed) retry = setTimeout(() => void start(), 2500);
-    };
-    const start = async () => {
-      if (disposed) return;
-      try {
-        await connection.start();
-        ready();
-      } catch {
-        retryStart();
-      }
-    };
-
-    connection.on(event, invalidate);
-    connection.onreconnecting(disconnected);
-    connection.onreconnected(ready);
-    connection.onclose(retryStart);
-    void start();
-
-    return () => {
-      disposed = true;
-      clearTimeout(retry);
-      void connection.stop().catch(() => undefined);
-    };
   }
 }
 
@@ -92,7 +54,6 @@ export function reloadOnLiveUpdate<T>(resource: ResourceRef<T>, changes: Signal<
     const revision = changes();
     if (revision === applied || resource.isLoading()) return;
 
-    // Keep the current view during reload and apply changes that arrived during a request.
     applied = revision;
     resource.reload();
   });
