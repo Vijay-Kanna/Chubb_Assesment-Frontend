@@ -1,0 +1,177 @@
+<a class="text-link back" [routerLink]="session.listRoute()"><ng-icon name="lucideArrowLeft" /> {{ session.isStaff() ? 'Staff queue' : 'My claims' }}</a>
+@if (claim.error()) {
+  <p class="error-box" role="alert">{{ loadError() }}</p>
+  @if (noLongerAvailable()) {
+    <a class="button primary" [routerLink]="session.listRoute()">Return to staff queue</a>
+  } @else {
+    <button class="quiet" type="button" (click)="refresh()">Try again</button>
+  }
+} @else if (claim.hasValue()) {
+  @let record = claim.value();
+  <header class="page-header detail-header">
+    <div>
+      <p class="reference">{{ reference(record.id) }}</p>
+      <h1>{{ record.type }} claim</h1>
+      <p class="muted">Incident on {{ record.incidentDate | date:'d MMMM y' }}</p>
+    </div>
+    <div class="header-tools">
+      <app-status-pill [status]="record.status" />
+      @if (!session.isStaff() || isAssigned()) {
+        <a class="button quiet" [routerLink]="['/conversations', record.id]">
+          <ng-icon name="lucideMessageCircle" />
+          {{ !session.isStaff() && record.status === 'AwaitingInformation' ? 'Reply in conversation' : 'Open conversation' }}
+        </a>
+      }
+    </div>
+  </header>
+  <ol class="progress" aria-label="Claim progress">
+    @for (label of stages; track label; let i = $index) {
+      @if (record.status !== 'Rejected' || i !== 3) {
+        <li [class.complete]="i < stage()" [class.current]="i === stage()" [attr.aria-current]="i === stage() ? 'step' : null">
+          <span class="step-marker">@if (i < stage()) { <ng-icon name="lucideCheck" /> } @else { {{ i + 1 }} }</span>
+          <span>{{ record.status === 'Rejected' && i === 2 ? 'Rejected' : label }}</span>
+        </li>
+      }
+    }
+  </ol>
+  @if (error()) { <p class="error-box" role="alert">{{ error() }}</p> }
+  @if (feedback()) { <p class="success-line" role="status">{{ feedback() }}</p> }
+  <div class="detail-grid">
+    <div class="detail-main">
+      @if (record.status === 'Rejected') {
+        <section class="surface padded decision-panel" aria-labelledby="decision-heading">
+          <h2 id="decision-heading">Claim decision</h2>
+          <p class="decision-result">This claim was declined.</p>
+          @if (record.rejectionReason; as reason) {
+            <h3>Reason for the decision</h3>
+            <p class="user-text">{{ reason }}</p>
+          } @else {
+            <p class="muted">A written reason is unavailable for this decision.</p>
+          }
+          @if (!session.isStaff()) {
+            <div class="decision-support">
+              <h3>Questions about this decision?</h3>
+              <p class="muted">For help with a real policy or claim, contact Chubb Malaysia Customer Service. Have your policy or claim number ready.</p>
+              <div class="decision-contacts">
+                <a class="text-link" href="tel:+60320583000"><ng-icon name="lucidePhone" /> +60 3-2058 3000</a>
+                <a class="text-link" href="mailto:Inquiries.MY@chubb.com"><ng-icon name="lucideMail" /> Inquiries.MY@chubb.com</a>
+              </div>
+              <a class="text-link contact-page" href="https://www.chubb.com/my-en/contact-us.html">Customer service hours and contact options</a>
+            </div>
+          }
+        </section>
+      }
+      <section class="surface padded" aria-labelledby="incident-heading">
+        <h2 id="incident-heading" class="section-title"><ng-icon name="lucideClipboardList" /> Incident details</h2>
+        <p class="user-text">{{ record.description }}</p>
+      </section>
+
+      <section class="surface padded" aria-labelledby="amounts-heading">
+        <h2 id="amounts-heading">Claim amounts</h2>
+        <dl class="claim-amounts">
+          <div><dt>Requested</dt><dd>
+            @if (record.requestedAmountMinor != null && record.requestedCurrency) {
+              {{ record.requestedAmountMinor / 100 | currency:record.requestedCurrency:'code' }}
+            } @else { Amount unavailable }
+          </dd></div>
+          @if (record.status === 'Approved' || record.status === 'Settled') {
+            <div><dt>Approved</dt><dd>
+              @if (record.approvedAmountMinor != null && record.approvedCurrency) {
+                {{ record.approvedAmountMinor / 100 | currency:record.approvedCurrency:'code' }}
+              } @else { Amount unavailable }
+            </dd></div>
+          }
+        </dl>
+      </section>
+    </div>
+
+    <div class="detail-rail">
+      @if (session.isStaff()) {
+        <section class="surface padded review-panel" aria-labelledby="review-heading">
+          <h2 id="review-heading">Review actions</h2>
+          @if (record.status === 'Submitted') {
+            <p class="muted">Accept this claim from the staff queue to start a review.</p>
+            <a class="button quiet" routerLink="/staff">Go to staff queue</a>
+          } @else if (pendingDecision(); as decision) {
+            @if (decision === 'reject' || decision === 'rejection-reason') {
+              <form class="form-stack" (submit)="recordRejection($event, decision)" novalidate>
+                <label class="field">Reason for the decision
+                  <textarea rows="4" [formField]="rejectionForm.reason" aria-describedby="rejection-help"
+                    placeholder="Explain the policy or assessment finding behind this decision."></textarea>
+                </label>
+                <p class="muted form-helper" id="rejection-help">The claimant will see this explanation. Use plain language.</p>
+                @if (rejectionForm.reason().touched() && rejectionForm.reason().invalid()) {
+                  <p class="field-error" role="alert">{{ rejectionForm.reason().errors()[0].message }}</p>
+                }
+                <div class="review-buttons">
+                  <button class="primary" [class.danger]="decision === 'reject'" type="submit" [disabled]="busy() || rejectionForm().submitting()">
+                    {{ decision === 'reject' ? 'Confirm rejection' : 'Save decision reason' }}
+                  </button>
+                  <button class="quiet" type="button" (click)="pendingDecision.set(null)" [disabled]="busy()">Cancel</button>
+                </div>
+              </form>
+            } @else if (decision === 'approve') {
+              <form class="form-stack" (submit)="recordApproval($event)" novalidate>
+                <label class="field">Approved amount
+                  <input type="text" inputmode="decimal" [value]="approvalAmount()"
+                    (input)="approvalAmount.set($event.target.value)" />
+                </label>
+                <app-search-select controlId="approved-currency" label="Currency" [options]="currencies" [(value)]="approvalCurrency" />
+                <p class="muted form-helper">The claimant will see this amount. Record settlement separately once resolved.</p>
+                @if (approvalError()) { <p class="field-error" role="alert">{{ approvalError() }}</p> }
+                <div class="review-buttons">
+                  <button class="primary" type="submit" [disabled]="busy()">Confirm approval</button>
+                  <button class="quiet" type="button" (click)="pendingDecision.set(null)" [disabled]="busy()">Cancel</button>
+                </div>
+              </form>
+            } @else {
+              <p>Confirm that you want to record settlement for this claim.</p>
+              <div class="review-buttons">
+                <button class="primary" type="button" (click)="change(decision)" [disabled]="busy()">Confirm settlement</button>
+                <button class="quiet" type="button" (click)="pendingDecision.set(null)" [disabled]="busy()">Cancel</button>
+              </div>
+            }
+          } @else if (isAssigned() && record.status === 'UnderReview') {
+            <p class="muted">Ask a question in the conversation or record your decision.</p>
+            <div class="review-buttons">
+              <button class="primary" type="button" (click)="startApproval(record)" [disabled]="busy()">{{ decisionLabels.approve }}</button>
+              <button class="quiet reject" type="button" (click)="pendingDecision.set('reject')" [disabled]="busy()">{{ decisionLabels.reject }}</button>
+            </div>
+          } @else if (isAssigned() && record.status === 'Approved') {
+            <p class="muted">Record settlement once the approved claim is resolved.</p>
+            <button class="primary" type="button" (click)="pendingDecision.set('settle')" [disabled]="busy()">{{ decisionLabels.settle }}</button>
+          } @else if (record.status === 'AwaitingInformation') {
+            <p class="muted">Waiting for the claimant to reply.</p>
+          } @else if (isAssigned() && record.status === 'Rejected' && !record.rejectionReason) {
+            <p class="muted">Record the original explanation so the claimant can review it.</p>
+            <button class="quiet" type="button" (click)="pendingDecision.set('rejection-reason')">{{ decisionLabels['rejection-reason'] }}</button>
+          } @else {
+            <p class="muted">Review is complete.</p>
+          }
+        </section>
+      }
+      @if (session.isStaff() && isAssigned()) {
+        <app-claim-exposure [id]="record.id" [editable]="record.status !== 'Rejected' && record.status !== 'Settled'" />
+      }
+      <section class="surface padded" aria-labelledby="history-heading">
+        <h2 id="history-heading" class="section-title"><ng-icon name="lucideHistory" /> Claim history</h2>
+        @if (history.error()) {
+          <p class="muted" role="status">Could not load claim history.</p>
+        } @else if (history.hasValue()) {
+          <ol class="timeline">
+            @for (entry of history.value(); track entry.id) {
+              <li>
+                <strong>{{ historyLabels[entry.action] || entry.action }}</strong>
+                <time [attr.datetime]="entry.occurredAt">{{ entry.occurredAt | date:'d MMM y, HH:mm' }}</time>
+              </li>
+            }
+          </ol>
+        } @else { <p class="muted" role="status">Loading history…</p> }
+        <app-pagination label="Claim history pages" [total]="totalHistory()" [page]="historyPage()" [size]="pageSize()"
+          [loading]="history.isLoading()" (sizeChange)="pageSize.set($event); historyPage.set(1)" (pageChange)="historyPage.set($event)" />
+      </section>
+    </div>
+  </div>
+} @else {
+  <p class="state" role="status">Loading claim…</p>
+}

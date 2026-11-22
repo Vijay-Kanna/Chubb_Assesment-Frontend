@@ -1,0 +1,48 @@
+@if (session.current(); as account) {
+  <a class="skip-link" href="#workspace">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" [routerLink]="session.listRoute()">
+        <span class="brand-mark"><ng-icon name="lucideShieldCheck" /></span>
+        <span>Claims<span class="brand-sub">Workspace</span></span>
+      </a>
+      <nav class="navigation" aria-label="Workspace">
+        @if (session.isStaff()) {
+          <a routerLink="/dashboard" routerLinkActive="active" ariaCurrentWhenActive="page"><ng-icon name="lucideLayoutDashboard" /> Dashboard</a>
+        }
+        <a [routerLink]="session.listRoute()" routerLinkActive="active" ariaCurrentWhenActive="page">
+          <ng-icon name="lucideFiles" /> {{ session.isStaff() ? 'Staff queue' : 'My claims' }}
+        </a>
+        <a routerLink="/conversations" routerLinkActive="active" ariaCurrentWhenActive="page">
+          <ng-icon name="lucideMessageCircle" /> Conversations
+        </a>
+        @if (session.isStaff()) {
+          <a routerLink="/reports" routerLinkActive="active" ariaCurrentWhenActive="page"><ng-icon name="lucideChartNoAxesColumnIncreasing" /> Reports</a>
+        } @else {
+          <a routerLink="/notifications" routerLinkActive="active" ariaCurrentWhenActive="page"><ng-icon name="lucideBell" /> Notifications</a>
+        }
+      </nav>
+      <div class="workspace-label">{{ session.isStaff() ? 'Claims staff' : 'Claimant portal' }}</div>
+    </aside>
+    <div class="shell-body">
+      <header class="topbar">
+        <span class="live-indicator" role="status" [class.connected]="live.claimsConnected()">
+          {{ live.claimsConnected() ? 'Live updates' : 'Connecting live updates…' }}
+        </span>
+        <div class="account">
+          <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+          <span class="account-email">{{ account.email }}</span>
+          <button type="button" class="quiet icon-text" (click)="session.signOut()" [disabled]="session.signingOut()">
+            <ng-icon name="lucideLogOut" /> <span>{{ session.signingOut() ? 'Signing out…' : 'Sign out' }}</span>
+          </button>
+        </div>
+      </header>
+      <main id="workspace" class="workspace" tabindex="-1">
+        @if (session.signOutError()) { <p class="error-box" role="alert">{{ session.signOutError() }}</p> }
+        <router-outlet />
+      </main>
+    </div>
+  </div>
+} @else {
+  <router-outlet />
+}

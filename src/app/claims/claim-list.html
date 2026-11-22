@@ -1,0 +1,117 @@
+<header class="page-header">
+  <div>
+    <h1>{{ conversationList() ? 'Conversations' : isQueue() ? 'Staff queue' : 'My claims' }}</h1>
+    <p class="muted">
+      @if (conversationList()) { Choose a claim to read its conversation. }
+      @else if (isQueue()) { Accept a submitted claim to start reviewing it, or view your assigned claims. }
+      @else { Track your claims and respond when more information is needed. }
+    </p>
+  </div>
+  @if (!session.isStaff() && !conversationList()) {
+    <a class="button primary" routerLink="/claims/new"><ng-icon name="lucidePlus" /> New claim</a>
+  }
+</header>
+
+@if (!session.isStaff() && responseNeeded()) {
+  <aside class="notice-strip">
+    <ng-icon name="lucideArrowDownRight" /> One or more claims on this page need a reply.
+  </aside>
+}
+@if (pickupError()) {
+  <p class="error-box" role="alert">{{ pickupError() }}</p>
+}
+@if (assignedClaim(); as assigned) {
+  <div class="success-line pickup-success" role="status">
+    <span>{{ reference(assigned.id) }} was accepted for review and assigned to you.</span>
+    <a class="text-link" [routerLink]="['/staff', assigned.id]">View claim <ng-icon name="lucideArrowRight" /></a>
+    <a class="text-link" [routerLink]="['/conversations', assigned.id]"><ng-icon name="lucideMessageCircle" /> Open chat</a>
+  </div>
+}
+
+<section class="surface claims-surface" aria-labelledby="claims-heading">
+  <div class="section-bar">
+    <h2 id="claims-heading">{{ conversationList() ? 'Claim threads' : isQueue() ? 'Available and assigned' : 'Claim activity' }}</h2>
+  </div>
+  @if (!conversationList()) {
+    <div class="claim-tabs" role="group" aria-label="Filter claims by status">
+      @for (status of statuses; track status) {
+        <button type="button" [attr.aria-pressed]="filter() === status" (click)="changeFilter(status)">{{ labels[status] }}</button>
+      }
+      <button type="button" [attr.aria-pressed]="!filter()" (click)="changeFilter('')">All claims</button>
+    </div>
+  }
+  @if (claims.isLoading() && !claims.hasValue()) {
+    <p class="state" role="status">Loading claims…</p>
+  } @else if (claims.error()) {
+    <p class="error-box section-error" role="alert">{{ loadError() }}</p>
+    <div class="section-bar"><button class="quiet" type="button" (click)="claims.reload()">Try again</button></div>
+  } @else if (claims.hasValue()) {
+    @if (claims.value().length) {
+      <div class="claim-table-scroll">
+        <table class="claim-table" aria-labelledby="claims-heading">
+          <thead>
+            <tr>
+              <th scope="col">Claim</th>
+              <th scope="col" class="incident-cell">Incident date</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="updated-cell">Updated</th>
+              <th scope="col" class="action-cell">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (claim of claims.value(); track claim.id) {
+              <tr>
+                <th scope="row">
+                  <div class="claim-cell">
+                    <span class="record-icon"><ng-icon name="lucideClipboardList" /></span>
+                    <div><strong>{{ claim.type }} claim</strong><span class="reference">{{ reference(claim.id) }}</span></div>
+                  </div>
+                </th>
+                <td class="incident-cell">{{ claim.incidentDate | date:'d MMM y' }}</td>
+                <td><app-status-pill [status]="claim.status" /></td>
+                <td class="updated-cell">{{ claim.updatedAt | date:'d MMM y' }}</td>
+                <td class="action-cell">
+                  <div class="table-actions">
+                    @if (isQueue() && claim.status === 'Submitted' && !claim.assignedStaffId) {
+                      <button class="primary table-pickup" type="button" (click)="acceptForReview(claim)"
+                        [attr.aria-label]="'Accept ' + reference(claim.id) + ' for review'" [disabled]="taking().has(claim.id)">
+                        {{ taking().has(claim.id) ? 'Accepting…' : 'Accept for review' }}
+                      </button>
+                    }
+                    <div class="table-links">
+                      @if (conversationList()) {
+                        <a class="text-link" [routerLink]="[rowRoute(), claim.id]"
+                          [attr.aria-label]="'Open conversation for ' + reference(claim.id)">
+                          <ng-icon name="lucideMessageCircle" /> Open chat
+                        </a>
+                      } @else {
+                        <a class="text-link" [routerLink]="[rowRoute(), claim.id]"
+                          [attr.aria-label]="'View claim ' + reference(claim.id)">View claim</a>
+                        @if (canOpenConversation(claim)) {
+                          <a class="button quiet table-chat" [routerLink]="['/conversations', claim.id]"
+                            [attr.aria-label]="'Open conversation for ' + reference(claim.id)" title="Open conversation">
+                            <ng-icon name="lucideMessageCircle" />
+                          </a>
+                        }
+                      }
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="empty">
+        <span class="record-icon"><ng-icon name="lucideClipboardList" /></span>
+        <h3>{{ filter() ? 'No claims match this status' : conversationList() ? 'No claim threads on this page' : 'No claims on this page' }}</h3>
+        @if (filter()) { <button type="button" class="quiet" (click)="changeFilter('')">Clear filter</button> }
+        @else if (conversationList() && session.isStaff()) { <a class="text-link" routerLink="/staff">Go to staff queue <ng-icon name="lucideArrowRight" /></a> }
+        @else if (!session.isStaff() && page() === 1) { <a class="text-link" routerLink="/claims/new">Submit a claim <ng-icon name="lucideArrowRight" /></a> }
+      </div>
+    }
+  }
+  <app-pagination [label]="conversationList() ? 'Conversation list pages' : 'Claim list pages'"
+    [total]="total()" [page]="page()" [size]="pageSize()" [loading]="claims.isLoading()" (sizeChange)="pageSize.set($event); page.set(1)" (pageChange)="page.set($event)" />
+</section>

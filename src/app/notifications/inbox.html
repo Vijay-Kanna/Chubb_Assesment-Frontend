@@ -1,0 +1,32 @@
+<header class="page-header">
+  <div><h1>Notifications</h1><p class="muted">Questions and decisions on your claims.</p></div>
+  <span class="live-indicator" role="status" [class.connected]="live.notificationsConnected()">
+    {{ live.notificationsConnected() ? 'Live notifications' : 'Connecting notifications…' }}
+  </span>
+</header>
+<section class="surface" aria-label="Notifications">
+  @if (notices.error()) {
+    <p class="error-box section-error" role="alert">Could not load notifications. Check that the Notifications API is running.</p>
+    <div class="section-bar"><button class="quiet" type="button" (click)="notices.reload()">Try again</button></div>
+  } @else if (notices.hasValue()) {
+    <ul class="notice-list">
+      @for (notice of notices.value(); track notice.eventId) {
+        <li>
+          <span class="record-icon"><ng-icon name="lucideBell" /></span>
+          <div><strong>{{ notice.message }}</strong><p class="muted">{{ reference(notice.claimId) }} · {{ notice.createdAt | date:'d MMM y, HH:mm' }}</p></div>
+          <a class="text-link" [routerLink]="[notice.type === 'QuestionAsked' ? '/conversations' : '/claims', notice.claimId]"
+            [attr.aria-label]="'Open ' + reference(notice.claimId) + (notice.type === 'QuestionAsked' ? ' conversation' : '')">
+            {{ notice.type === 'QuestionAsked' ? 'Open conversation' : 'Open claim' }} <ng-icon name="lucideArrowRight" />
+          </a>
+        </li>
+      } @empty {
+        <li class="empty"><span class="record-icon"><ng-icon name="lucideBell" /></span><h3>No notifications on this page</h3></li>
+      }
+    </ul>
+
+  } @else {
+    <p class="state" role="status">Loading notifications…</p>
+  }
+  <app-pagination label="Notification pages" [total]="total()" [page]="page()" [size]="pageSize()"
+    [loading]="notices.isLoading()" (sizeChange)="pageSize.set($event); page.set(1)" (pageChange)="page.set($event)" />
+</section>
